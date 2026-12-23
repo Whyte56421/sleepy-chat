@@ -32,10 +32,24 @@ aside{display:flex;flex-direction:column;background:#0a0a0ad9;border:1px solid #
 nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 @media(max-width:700px){#room{grid-template-columns:1fr;height:auto}aside{height:300px}}
 figure.cooked::after{content:"MIGHT BE COOKED";position:absolute;top:8px;right:8px;background:#eee;color:#000;padding:4px 10px;border-radius:12px;font-size:.8rem;font-weight:700}
+body{transition:background .8s}
+#fx{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .8s;overflow:hidden}
+#static{width:100%;height:100%;image-rendering:pixelated;opacity:.22}
+#fx::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(#0000 0 2px,#0006 2px 4px),radial-gradient(#0000 40%,#000d)}
+#fx::after{content:"";position:absolute;left:0;right:0;height:18%;background:linear-gradient(#0000,#fff1,#0000);animation:roll 5s linear infinite}
+@keyframes roll{from{top:-20%}to{top:110%}}
+.haunted{background:#333}
+.haunted #fx{opacity:1}
+.haunted main,.haunted #snow{filter:grayscale(1) contrast(1.15)}
+.haunted figure.cooked{border:2px solid #ddd;box-shadow:0 0 30px #fff6}
+figure.cooked video{filter:grayscale(1) contrast(1.7) brightness(.8);animation:jit 2.5s steps(1) infinite}
+@keyframes jit{0%,100%{transform:none}90%{transform:translateX(-6px) skewX(4deg)}94%{transform:translateX(5px)}97%{transform:none}}
+@media(prefers-reduced-motion:reduce){figure.cooked video,#fx::after{animation:none}}
 </style>
 </head>
 <body>
 <canvas id="snow"></canvas>
+<div id="fx" aria-hidden="true"><canvas id="static" width="320" height="180"></canvas></div>
 <main>
   <form id="lobby">
     <div class="moon"></div>
@@ -152,6 +166,7 @@ function drop(id) {
   p.conn?.close(); p.call?.close();
   $("v-" + id)?.remove();
   say("Room", p.name + " left");
+  haunt();
 }
 function wire(c) {
   person(c.peer).conn = c;
@@ -195,6 +210,7 @@ $("lobby").onsubmit = async e => {
   if (!window.Peer) return $("status").textContent = "Video library didn't load. Refresh and try again.";
   $("status").textContent = "Joining…";
   e.submitter.disabled = true;
+  initAudio();
   stream = await getMedia();
   const secure = location.protocol === "https:";
   me = new Peer({host: location.hostname, port: location.port || (secure ? 443 : 80), path: "/peerjs", secure});
@@ -236,7 +252,76 @@ toggle("mic", "audio", "Mute mic", "Unmute mic");
 toggle("cam", "video", "Turn camera off", "Turn camera on");
 // "=" shows or hides the cooked label for everyone
 let cooked = false;
-function mark(id, on) { $("v-" + id)?.classList.toggle("cooked", !!on); }
+function mark(id, on) { $("v-" + id)?.classList.toggle("cooked", !!on); haunt(); }
+
+// Haunted mode: on while anyone is cooked
+let spooky = false, ac, bus, scream, clip, hiss, voices = [];
+const sx = $("static").getContext("2d"), img = sx.createImageData(320, 180);
+function noise() {
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) { d[i] = d[i+1] = d[i+2] = Math.random() * 255; d[i+3] = 255; }
+  sx.putImageData(img, 0, 0);
+}
+function initAudio() {
+  ac = new AudioContext();
+  bus = ac.createGain();
+  const out = ac.createGain(), echo = ac.createDelay(), back = ac.createGain();
+  out.gain.value = 1.3; echo.delayTime.value = .16; back.gain.value = .35;
+  // Deep voice: two crossfading, stretching delays lower the pitch
+  const n = Math.round(ac.sampleRate * .4);
+  const ramp = ac.createBuffer(1, n, ac.sampleRate), fade = ac.createBuffer(1, n, ac.sampleRate);
+  for (let i = 0; i < n; i++) {
+    ramp.getChannelData(0)[i] = .1 * i / n;
+    fade.getChannelData(0)[i] = Math.sin(Math.PI * i / n);
+  }
+  [0, .2].forEach(offset => {
+    const d = ac.createDelay(), g = ac.createGain();
+    d.delayTime.value = 0; g.gain.value = 0;
+    [[ramp, d.delayTime], [fade, g.gain]].forEach(([buf, param]) => {
+      const src = ac.createBufferSource();
+      src.buffer = buf; src.loop = true; src.connect(param); src.start(ac.currentTime + offset);
+    });
+    bus.connect(d).connect(g).connect(out);
+  });
+  out.connect(ac.destination);
+  out.connect(echo).connect(back).connect(echo);
+  back.connect(ac.destination);
+  fetch("scary.mp3").then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b))
+    .then(b => { clip = b; if (spooky) playScream(); })
+    .catch(() => say("Room", "scary.mp3 didn't load"));
+}
+function playScream() {
+  if (scream || !clip) return;
+  const vol = ac.createGain();
+  vol.gain.value = .6;
+  scream = ac.createBufferSource();
+  scream.buffer = clip; scream.loop = true; // replays until cooked is off
+  scream.connect(vol).connect(ac.destination);
+  scream.start();
+}
+function haunt() {
+  const on = cooked || Object.values(peers).some(p => p.cooked);
+  if (on !== spooky) {
+    spooky = on;
+    document.body.classList.toggle("haunted", on);
+    ac.resume();
+    if (on) {
+      playScream(); noise();
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) hiss = setInterval(noise, 60);
+    } else {
+      clearInterval(hiss); scream?.stop(); scream = null;
+    }
+  }
+  voices.forEach(v => v.disconnect());
+  voices = [];
+  document.querySelectorAll("#videos figure:not(#v-me) video").forEach(v => {
+    v.muted = on;
+    if (on && v.srcObject?.getAudioTracks().length) {
+      const src = ac.createMediaStreamSource(v.srcObject);
+      src.connect(bus); voices.push(src);
+    }
+  });
+}
 function toggleCooked() {
   cooked = !cooked;
   mark("me", cooked);
