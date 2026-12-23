@@ -116,6 +116,18 @@ main:has(#room[hidden]) .sep{display:none}
 .card .check{flex-direction:row;justify-content:center;align-items:center}
 .offpic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #picprev{max-height:90px;align-self:center;border-radius:12px}
+#room{grid-template-rows:minmax(0,1fr) auto}
+#doodle{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:0}
+#paper{max-width:100%;max-height:22vh;background:#101010;border:1px solid #ffffff33;border-radius:16px;cursor:pointer}
+#tools{display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px}
+#doodle.full{position:fixed;inset:0;z-index:6;background:#000;padding:12px;justify-content:center}
+.full #tools{display:flex}
+.full #paper{max-height:100%;min-height:0;cursor:crosshair;touch-action:none}
+#colors{display:flex;gap:8px}
+#colors button{width:30px;height:30px;padding:0;border-radius:50%}
+#colors button.on{outline:3px solid #fff;outline-offset:2px}
+body.drawing main{z-index:9}
+body.drawing #tabs{display:none}
 </style>
 </head>
 <body>
@@ -164,6 +176,18 @@ main:has(#room[hidden]) .sep{display:none}
 
   <section id="room" hidden>
     <div id="videos"></div>
+    <div id="doodle">
+      <div id="tools">
+        <div id="colors"></div>
+        <label>Bold <input id="bold" type="range" min="3" max="60" value="10"></label>
+        <input id="words" placeholder="Type some text" maxlength="80">
+        <button id="addtext" type="button">Add text</button>
+        <label>Text size <input id="tsize" type="range" min="30" max="220" value="80"></label>
+        <button id="undo">Undo</button><button id="wipe">Clear</button>
+        <button id="shut">Done</button><button id="panic3">Panic</button>
+      </div>
+      <canvas id="paper" width="1600" height="900" title="Doodle board: click to draw"></canvas>
+    </div>
     <aside id="chatpanel">
       <div id="log" aria-live="polite"></div>
       <form id="form">
@@ -346,7 +370,7 @@ function drop(id) {
 }
 function wire(c) {
   person(c.peer).conn = c;
-  c.on("open", () => { c.send({hi: myName, cooked, afk, mood, camPic: camShown()}); if (shared) cast(c.peer); });
+  c.on("open", () => { c.send({hi: myName, cooked, afk, mood, camPic: camShown()}); if (art.size) c.send({artAll: [...art.values()]}); if (shared) cast(c.peer); });
   c.on("data", d => {
     const p = person(c.peer);
     if (d.hi) {
@@ -355,6 +379,8 @@ function wire(c) {
       say("Room", p.name + " joined");
     } else if (d.text) say(p.name, d.text);
     if (d.screen === false) unwatch(c.peer);
+    if (d.art) receive(d.art);
+    if (Array.isArray(d.artAll)) d.artAll.forEach(item => receive({item}));
     if ("camPic" in d) showPic(c.peer, d.camPic);
     if ("mood" in d) markMood(c.peer, moods.includes(d.mood) ? d.mood : "");
     if ("afk" in d) { p.afk = !!d.afk; markAfk(c.peer, p.afk); }
@@ -808,6 +834,142 @@ $("mood").onclick = () => {
   $("chatpanel").classList.remove("open");
   $("chatbtn").classList.remove("off");
 };
+// Shared doodle board (1600 x 900), synced to everyone
+const art = new Map(), mine = [], pen = $("paper").getContext("2d");
+let color = "#ffffff", stroke = null, drag = null, picked = null, queued = false;
+const newId = () => Math.random().toString(36).slice(2);
+const isFull = () => $("doodle").classList.contains("full");
+const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
+function box(t) {
+  pen.font = `700 ${t.size}px Comfortaa, sans-serif`;
+  const w = pen.measureText(t.text).width;
+  return [t.x - w / 2 - 12, t.y - t.size / 2 - 12, w + 24, t.size + 24];
+}
+function paint() {
+  queued = false;
+  pen.clearRect(0, 0, 1600, 900);
+  pen.lineCap = pen.lineJoin = "round";
+  pen.textAlign = "center"; pen.textBaseline = "middle";
+  for (const it of art.values()) {
+    if (it.pts) {
+      pen.strokeStyle = it.color; pen.lineWidth = it.size;
+      pen.beginPath();
+      pen.moveTo(...it.pts[0]);
+      it.pts.forEach(p => pen.lineTo(...p));
+      pen.stroke();
+    } else {
+      box(it);
+      pen.fillStyle = it.color;
+      pen.fillText(it.text, it.x, it.y);
+    }
+  }
+  const t = art.get(picked);
+  if (t && isFull()) {
+    pen.strokeStyle = "#888"; pen.lineWidth = 3;
+    pen.setLineDash([12, 10]); pen.strokeRect(...box(t)); pen.setLineDash([]);
+  }
+}
+function repaint() { if (!queued) { queued = true; requestAnimationFrame(paint); } }
+function apply(m) {
+  if (m.wipe) art.clear();
+  else if (m.erase) art.delete(m.erase);
+  else if (m.point) {
+    const {id, color, size, x, y} = m.point;
+    if (!art.has(id)) art.set(id, {id, color, size, pts: []});
+    const line = art.get(id);
+    if (line.pts && line.pts.length < 4000) line.pts.push([x, y]);
+  } else art.set(m.item.id, m.item);
+  if (art.size > 1500) art.delete(art.keys().next().value);
+  repaint();
+}
+// Check everything that arrives from other people
+function receive(m) {
+  const it = m.point || m.item;
+  if (m.wipe) return apply({wipe: true});
+  if (typeof m.erase === "string") return apply({erase: m.erase});
+  if (!it || typeof it.id !== "string") return;
+  const base = {id: it.id, color: /^#[0-9a-f]{6}$/i.test(it.color) ? it.color : "#ffffff", size: num(it.size, 3, 220)};
+  const at = p => [num(p?.[0], 0, 1600), num(p?.[1], 0, 900)];
+  if (m.point) { const [x, y] = at([it.x, it.y]); apply({point: {...base, x, y}}); }
+  else if (typeof it.text === "string") apply({item: {...base, text: it.text.slice(0, 80), x: num(it.x, 0, 1600), y: num(it.y, 0, 900)}});
+  else if (Array.isArray(it.pts) && it.pts.length) apply({item: {...base, pts: it.pts.slice(0, 4000).map(at)}});
+}
+function draw(m) {
+  apply(m);
+  Object.values(peers).forEach(p => p.conn?.open && p.conn.send({art: m}));
+}
+function spot(e) {
+  const r = $("paper").getBoundingClientRect();
+  return [Math.round(num((e.clientX - r.left) / r.width * 1600, 0, 1600)),
+          Math.round(num((e.clientY - r.top) / r.height * 900, 0, 900))];
+}
+$("paper").onpointerdown = e => {
+  if (!isFull()) return;
+  $("paper").setPointerCapture(e.pointerId);
+  const [x, y] = spot(e);
+  const hit = [...art.values()].reverse().find(t => {
+    if (!("text" in t)) return false;
+    const [bx, by, w, h] = box(t);
+    return x >= bx && x <= bx + w && y >= by && y <= by + h;
+  });
+  if (hit) { // grab a text to move it
+    picked = hit.id; drag = [x - hit.x, y - hit.y];
+    $("tsize").value = hit.size;
+  } else {
+    picked = null; stroke = newId();
+    draw({point: {id: stroke, color, size: +$("bold").value, x, y}});
+  }
+  repaint();
+};
+$("paper").onpointermove = e => {
+  if (!drag && !stroke) return;
+  const [x, y] = spot(e), it = art.get(drag ? picked : stroke);
+  if (!it) return;
+  if (drag) draw({item: {...it, x: x - drag[0], y: y - drag[1]}});
+  else draw({point: {id: it.id, color: it.color, size: it.size, x, y}});
+};
+$("paper").onpointerup = $("paper").onpointercancel = () => {
+  if (stroke) mine.push(stroke);
+  stroke = drag = null;
+};
+function setBoard(full) {
+  $("doodle").classList.toggle("full", full);
+  document.body.classList.toggle("drawing", full);
+  picked = null;
+  repaint();
+}
+$("paper").onclick = () => { if (!isFull()) setBoard(true); };
+$("shut").onclick = () => setBoard(false);
+$("panic3").onclick = panic;
+function addText() {
+  const text = $("words").value.trim();
+  if (!text) return;
+  const id = newId();
+  draw({item: {id, text, color, size: +$("tsize").value, x: 800, y: 450}});
+  mine.push(id);
+  picked = id;
+  $("words").value = "";
+}
+$("addtext").onclick = addText;
+$("words").onkeydown = e => { if (e.key === "Enter") addText(); };
+$("tsize").oninput = () => {
+  const t = art.get(picked);
+  if (t) draw({item: {...t, size: +$("tsize").value}});
+};
+$("undo").onclick = () => { const id = mine.pop(); if (id) draw({erase: id}); };
+$("wipe").onclick = () => { if (confirm("Clear the board for everyone?")) draw({wipe: true}); };
+["#ffffff", "#ff5c5c", "#ffa64d", "#ffe14d", "#5cdb7b", "#5cb8ff", "#b58cff", "#ff8fd0"].forEach((c, i) => {
+  const b = document.createElement("button");
+  b.style.background = c;
+  b.setAttribute("aria-label", "Color " + (i + 1));
+  b.classList.toggle("on", i === 0);
+  b.onclick = () => {
+    color = c;
+    [...$("colors").children].forEach(x => x.classList.toggle("on", x === b));
+  };
+  $("colors").append(b);
+});
+
 // Chat panel (one bottom panel at a time)
 let unread = 0;
 $("chatbtn").onclick = () => {
