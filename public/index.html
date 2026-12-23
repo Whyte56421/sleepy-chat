@@ -104,7 +104,8 @@ main>nav,#tabs{align-self:center;background:#ffffff0a;border:1px solid #ffffff17
 @keyframes flicker{30%{scale:.9 1.1}55%{scale:1.05 .92;opacity:.8}80%{scale:.95 1.05}}
 main>nav{position:relative}
 #moods{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;gap:6px;padding:10px;white-space:nowrap;background:#0d0d0d;border:1px solid #ffffff1f;border-radius:26px}
-figcaption[data-mood]:not([data-mood=""])::before{content:attr(data-mood);display:block;font-weight:700;color:#fff}
+.mood{position:absolute;top:8px;right:8px;z-index:2;max-width:75%;padding:7px 14px;border-radius:20px;background:#fff;color:#000;border:2px solid #000;box-shadow:0 4px 18px #000b;font-weight:700;font-size:.95rem;animation:rise .5s ease both}
+figure.cooked .mood,figure.afk .mood{top:48px}
 </style>
 </head>
 <body>
@@ -755,8 +756,16 @@ $("nap").onclick = () => {
 const moods = ["Taking a piss", "Getting food", "Getting water", "Taking a shit", "Resting"];
 let mood = "";
 function markMood(id, text) {
-  const caption = $("v-" + id)?.querySelector("figcaption");
-  if (caption) caption.dataset.mood = text;
+  const figure = $("v-" + id);
+  if (!figure) return;
+  let badge = figure.querySelector(".mood");
+  if (!badge) {
+    badge = document.createElement("div");
+    badge.className = "mood";
+    figure.insertBefore(badge, figure.lastChild);
+  }
+  badge.textContent = text;
+  badge.hidden = !text;
 }
 function setMood(text) {
   mood = text;
@@ -764,11 +773,6 @@ function setMood(text) {
   $("mood").textContent = mood || "Status";
   $("mood").classList.toggle("off", !!mood);
   $("moods").hidden = true;
-  if (mood.startsWith("Taking")) { // bathroom: never stay on camera
-    if (stream?.getAudioTracks()[0]?.enabled) $("mic").click();
-    if (stream?.getVideoTracks()[0]?.enabled) $("cam").click();
-    stopShare();
-  }
   Object.values(peers).forEach(p => p.conn?.open && p.conn.send({mood}));
 }
 [...moods, "Clear"].forEach(text => {
