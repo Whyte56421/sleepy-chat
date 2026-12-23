@@ -106,6 +106,16 @@ main>nav{position:relative}
 #moods{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;gap:6px;padding:10px;white-space:nowrap;background:#0d0d0d;border:1px solid #ffffff1f;border-radius:26px}
 .mood{position:absolute;top:8px;right:8px;z-index:2;max-width:75%;padding:7px 14px;border-radius:20px;background:#fff;color:#000;border:2px solid #000;box-shadow:0 4px 18px #000b;font-weight:700;font-size:.95rem;animation:rise .5s ease both}
 figure.cooked .mood,figure.afk .mood{top:48px}
+#room{grid-template-columns:1fr}
+main>nav{position:sticky;bottom:8px;z-index:4}
+aside{display:none;position:fixed;bottom:96px;left:50%;translate:-50% 0;width:min(440px,94vw);height:min(340px,55vh);z-index:3;background:#0d0d0df2}
+aside.open{display:flex}
+.sep{width:1px;align-self:stretch;margin:6px 4px;background:#ffffff22}
+main:has(#room[hidden]) .sep{display:none}
+#settings{overflow:auto}
+.card .check{flex-direction:row;justify-content:center;align-items:center}
+.offpic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#picprev{max-height:90px;align-self:center;border-radius:12px}
 </style>
 </head>
 <body>
@@ -127,6 +137,10 @@ figure.cooked .mood,figure.afk .mood{top:48px}
     <label>Panic key (click, then press a key)<button id="setkey" type="button"></button></label>
     <label>Panic link<input id="seturl" type="url"></label>
     <p id="seterr" role="alert"></p>
+    <label class="check"><input type="checkbox" id="askleave"> Ask me before I leave</label>
+    <label>Picture shown when my camera is off<input type="file" id="picfile" accept="image/*"></label>
+    <img id="picprev" alt="Your camera-off picture" hidden>
+    <button id="picclear" type="button">Remove picture</button>
     <button id="done" type="button">Done</button>
   </div>
 </div>
@@ -150,7 +164,7 @@ figure.cooked .mood,figure.afk .mood{top:48px}
 
   <section id="room" hidden>
     <div id="videos"></div>
-    <aside>
+    <aside id="chatpanel">
       <div id="log" aria-live="polite"></div>
       <form id="form">
         <input id="msg" placeholder="Muted? Type here" maxlength="300" autocomplete="off">
@@ -160,15 +174,19 @@ figure.cooked .mood,figure.afk .mood{top:48px}
   </section>
 
   <nav>
-    <button id="mic" hidden>Mute mic</button>
-    <button id="cam" hidden>Turn camera off</button>
-    <button id="leave" hidden>Leave</button>
-    <button id="cooked" title="I might be cooked" hidden>=</button>
+    <button id="mic" hidden>Mute</button>
+    <button id="cam" hidden>Camera off</button>
+    <button id="share" hidden>Share</button>
+    <span class="sep"></span>
+    <button id="chatbtn" hidden>Chat</button>
     <button id="mood" hidden>Status</button>
-    <button id="afk" hidden>AFK</button>
-    <button id="share" hidden>Share screen</button>
+    <span class="sep"></span>
+    <button id="leave" hidden>Leave</button>
     <button id="panic">Panic (Esc)</button>
-      <div id="moods" hidden></div>
+    <div id="moods" hidden>
+      <button id="afk" hidden>AFK</button>
+      <button id="cooked" hidden>Cooked (=)</button>
+    </div>
   </nav>
 </main>
 
@@ -208,7 +226,8 @@ function shutDown() {
   stream?.getTracks().forEach(t => t.stop());
   me?.destroy();
 }
-function panic() { shutDown(); location.replace(panicUrl); }
+let leaving = false;
+function panic() { leaving = true; shutDown(); location.replace(panicUrl); }
 addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== panicKey.toLowerCase()) return;
   if (e.key.length === 1 && e.target.tagName === "INPUT") return; // don't fire while typing
@@ -278,6 +297,8 @@ function say(who, text) {
   b.textContent = who + ": ";
   line.append(b, String(text).slice(0, 300));
   $("log").append(line);
+  if (who !== "Room" && who !== myName && !$("chatpanel").classList.contains("open"))
+    $("chatbtn").textContent = "Chat (" + ++unread + ")";
   $("log").scrollTop = $("log").scrollHeight;
 }
 
@@ -325,7 +346,7 @@ function drop(id) {
 }
 function wire(c) {
   person(c.peer).conn = c;
-  c.on("open", () => { c.send({hi: myName, cooked, afk, mood}); if (shared) cast(c.peer); });
+  c.on("open", () => { c.send({hi: myName, cooked, afk, mood, camPic: camShown()}); if (shared) cast(c.peer); });
   c.on("data", d => {
     const p = person(c.peer);
     if (d.hi) {
@@ -334,6 +355,7 @@ function wire(c) {
       say("Room", p.name + " joined");
     } else if (d.text) say(p.name, d.text);
     if (d.screen === false) unwatch(c.peer);
+    if ("camPic" in d) showPic(c.peer, d.camPic);
     if ("mood" in d) markMood(c.peer, moods.includes(d.mood) ? d.mood : "");
     if ("afk" in d) { p.afk = !!d.afk; markAfk(c.peer, p.afk); }
     if ("cooked" in d) { p.cooked = !!d.cooked; mark(c.peer, p.cooked); }
@@ -375,7 +397,7 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave", "cooked", "afk", "share", "mood"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked", "afk", "share", "mood", "chatbtn"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
@@ -406,8 +428,8 @@ function toggle(btn, kind, on, off) {
     });
   };
 }
-toggle("mic", "audio", "Mute mic", "Unmute mic");
-toggle("cam", "video", "Turn camera off", "Turn camera on");
+toggle("mic", "audio", "Mute", "Unmute");
+toggle("cam", "video", "Camera off", "Camera on");
 // "=" shows or hides the cooked label for everyone
 let cooked = false;
 function mark(id, on) { $("v-" + id)?.classList.toggle("cooked", !!on); haunt(); }
@@ -619,7 +641,7 @@ function stopShare() {
   casts = {};
   $("v-s-me")?.remove();
   Object.values(peers).forEach(p => p.conn?.open && p.conn.send({screen: false}));
-  $("share").textContent = "Share screen";
+  $("share").textContent = "Share";
   $("share").classList.remove("off");
 }
 $("share").onclick = async () => {
@@ -781,8 +803,74 @@ function setMood(text) {
   b.onclick = () => setMood(text === "Clear" ? "" : text);
   $("moods").append(b);
 });
-$("mood").onclick = () => $("moods").hidden = !$("moods").hidden;
-$("leave").onclick = () => location.reload();
+$("mood").onclick = () => {
+  $("moods").hidden = !$("moods").hidden;
+  $("chatpanel").classList.remove("open");
+  $("chatbtn").classList.remove("off");
+};
+// Chat panel (one bottom panel at a time)
+let unread = 0;
+$("chatbtn").onclick = () => {
+  const open = $("chatpanel").classList.toggle("open");
+  $("chatbtn").classList.toggle("off", open);
+  $("chatbtn").textContent = "Chat";
+  $("moods").hidden = true;
+  unread = 0;
+  $("log").scrollTop = $("log").scrollHeight;
+};
+
+// Ask before leaving (panic never asks)
+let askLeave = load("askLeave", "yes") === "yes";
+$("askleave").checked = askLeave;
+$("askleave").onchange = () => save("askLeave", (askLeave = $("askleave").checked) ? "yes" : "no");
+$("leave").onclick = () => {
+  if (askLeave && !confirm("Leave Sleepy Chat?")) return;
+  leaving = true;
+  location.reload();
+};
+addEventListener("beforeunload", e => {
+  if (askLeave && me && !leaving) { e.preventDefault(); e.returnValue = ""; }
+});
+
+// Picture shown while your camera is off
+let camPic = load("camPic", "");
+const camShown = () => stream && !stream.getVideoTracks()[0]?.enabled ? camPic : "";
+function showPic(id, url) {
+  const figure = $("v-" + id);
+  if (!figure) return;
+  figure.querySelector(".offpic")?.remove();
+  if (typeof url !== "string" || !url.startsWith("data:image/") || url.length > 400000) return;
+  const img = new Image();
+  img.className = "offpic"; img.src = url; img.alt = "Camera off";
+  figure.insertBefore(img, figure.firstChild.nextSibling);
+}
+function shareCam() {
+  const pic = camShown();
+  showPic("me", pic);
+  Object.values(peers).forEach(p => p.conn?.open && p.conn.send({camPic: pic}));
+}
+$("cam").addEventListener("click", shareCam);
+function setPic(url) {
+  camPic = url; save("camPic", url);
+  $("picprev").src = url;
+  $("picprev").hidden = !url;
+  shareCam();
+}
+$("picfile").onchange = async () => {
+  const file = $("picfile").files[0];
+  if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = bmp.width * k; c.height = bmp.height * k;
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    setPic(c.toDataURL("image/jpeg", .8));
+  } catch { $("seterr").textContent = "Couldn't use that file. Try a JPG or PNG."; }
+  $("picfile").value = "";
+};
+$("picclear").onclick = () => setPic("");
+if (camPic) { $("picprev").src = camPic; $("picprev").hidden = false; }
 </script>
 </body>
 </html>
