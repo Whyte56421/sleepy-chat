@@ -76,6 +76,9 @@ figure.cooked video{filter:grayscale(1) contrast(1.7) brightness(.8);animation:j
     <button id="cam" hidden>Turn camera off</button>
     <button id="leave" hidden>Leave</button>
     <button id="cooked" title="I might be cooked" hidden>=</button>
+    <button id="Rain" hidden>Rain</button>
+    <button id="Waves" hidden>Waves</button>
+    <button id="Chimes" hidden>Chimes</button>
     <button id="panic">Panic (Esc)</button>
   </nav>
 </main>
@@ -217,7 +220,7 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave", "cooked"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
@@ -265,6 +268,7 @@ function noise() {
 function initAudio() {
   ac = new AudioContext();
   bus = ac.createGain();
+  calm = ac.createGain(); calm.connect(ac.destination);
   const out = ac.createGain(), echo = ac.createDelay(), back = ac.createGain();
   out.gain.value = 1.3; echo.delayTime.value = .16; back.gain.value = .35;
   // Deep voice: two crossfading, stretching delays lower the pitch
@@ -303,6 +307,7 @@ function haunt() {
   const on = cooked || Object.values(peers).some(p => p.cooked);
   if (on !== spooky) {
     spooky = on;
+    calm.gain.value = on ? 0 : 1; // hush calm sounds while haunted
     document.body.classList.toggle("haunted", on);
     ac.resume();
     if (on) {
@@ -331,6 +336,60 @@ function toggleCooked() {
 $("cooked").onclick = toggleCooked;
 addEventListener("keydown", e => {
   if (e.key === "=" && !e.repeat && e.target.tagName !== "INPUT" && !$("room").hidden) toggleCooked();
+});
+// Calm sounds: only the person who turns them on hears them
+let calm;
+const playing = {};
+function loop(sample) {
+  const buf = ac.createBuffer(1, ac.sampleRate * 10, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = sample();
+  const src = ac.createBufferSource();
+  src.buffer = buf; src.loop = true; src.start();
+  return src;
+}
+function gain(v) { const g = ac.createGain(); g.gain.value = v; return g; }
+function filter(type, hz) { const x = ac.createBiquadFilter(); x.type = type; x.frequency.value = hz; return x; }
+const makers = {
+  Rain() {
+    let drop = 0;
+    const src = loop(() => {
+      drop = Math.random() < .001 ? Math.random() : drop * .97;
+      return (Math.random() * 2 - 1) * (.25 + drop);
+    });
+    src.connect(filter("highpass", 400)).connect(filter("lowpass", 6000)).connect(gain(.25)).connect(calm);
+    return () => src.stop();
+  },
+  Waves() {
+    let last = 0;
+    const src = loop(() => last = (last + .02 * (Math.random() * 2 - 1)) / 1.02);
+    const swell = gain(.8), lfo = ac.createOscillator();
+    lfo.frequency.value = .1;
+    lfo.connect(gain(.7)).connect(swell.gain);
+    lfo.start();
+    src.connect(filter("lowpass", 700)).connect(swell).connect(calm);
+    return () => { src.stop(); lfo.stop(); };
+  },
+  Chimes() {
+    const notes = [523, 587, 659, 784, 880];
+    const ring = () => {
+      const o = ac.createOscillator(), g = gain(0), t = ac.currentTime;
+      o.frequency.value = notes[Math.floor(Math.random() * notes.length)];
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.08, t + .05);
+      g.gain.exponentialRampToValueAtTime(.001, t + 4);
+      o.connect(g).connect(calm);
+      o.start(t); o.stop(t + 4);
+    };
+    ring();
+    const timer = setInterval(ring, 2500);
+    return () => clearInterval(timer);
+  }
+};
+Object.keys(makers).forEach(name => $(name).onclick = () => {
+  ac.resume();
+  if (playing[name]) { playing[name](); delete playing[name]; }
+  else playing[name] = makers[name]();
+  $(name).classList.toggle("off", !!playing[name]);
 });
 $("leave").onclick = () => location.reload();
 </script>
