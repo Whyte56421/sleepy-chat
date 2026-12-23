@@ -53,6 +53,21 @@ figure.screen video{object-fit:contain}
 #settings{position:fixed;inset:0;z-index:10;background:#000e;display:grid;place-items:center;padding:16px}
 .card{width:min(360px,100%);display:flex;flex-direction:column;gap:18px;text-align:center}
 .card label{display:flex;flex-direction:column;gap:8px;color:#999}
+#breathe{display:flex;justify-content:center;align-items:center;gap:14px;height:44px;color:#999}
+#breathe i{width:36px;height:36px;border-radius:50%;background:radial-gradient(#fff,#fff0 70%);animation:breathe 10s ease-in-out infinite}
+#breathe div{display:grid}
+#breathe span{grid-area:1/1;animation:fadein 10s infinite}
+#breathe span+span{animation-name:fadeout}
+@keyframes breathe{0%,100%{transform:scale(.5);opacity:.4}40%,50%{transform:scale(1.2);opacity:1}}
+@keyframes fadein{0%,38%{opacity:1}48%,92%{opacity:0}100%{opacity:1}}
+@keyframes fadeout{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
+body.chill{background:linear-gradient(#000,#1a1a1a) fixed}
+body.chill::after{content:"";position:fixed;top:-120px;right:-80px;width:340px;height:340px;border-radius:50%;background:radial-gradient(#fff3,#fff0 70%);pointer-events:none;animation:breathe 10s ease-in-out infinite}
+.chill figure{border-color:#222}
+.chill video{filter:brightness(.6)}
+.chill figure.cooked video{animation:none}
+.chill aside,.chill nav{opacity:.45;transition:opacity .6s}
+.chill aside:hover,.chill aside:focus-within,.chill nav:hover,.chill nav:focus-within{opacity:1}
 </style>
 </head>
 <body>
@@ -85,6 +100,8 @@ figure.screen video{object-fit:contain}
     <p id="status" role="status"></p>
   </form>
 
+  <div id="breathe" hidden><i></i><div><span>breathe in</span><span>breathe out</span></div></div>
+
   <section id="room" hidden>
     <div id="videos"></div>
     <aside>
@@ -106,6 +123,7 @@ figure.screen video{object-fit:contain}
     <button id="Chimes" hidden>Chimes</button>
     <button id="afk" hidden>AFK</button>
     <button id="share" hidden>Share screen</button>
+    <button id="chill" hidden>Chill</button>
     <button id="panic">Panic (Esc)</button>
     </nav>
 </main>
@@ -128,11 +146,12 @@ const flakes = Array.from({length: 160}, () => ({
   x: Math.random() * innerWidth, y: Math.random() * innerHeight,
   r: Math.random() * 2.5 + .5, p: Math.random() * 6
 }));
+let pace = 1;
 (function fall() {
   g.clearRect(0, 0, cv.width, cv.height);
   g.fillStyle = "#fffa";
   for (const f of flakes) {
-    f.y += f.r * .3; f.p += .01; f.x += Math.sin(f.p) * .3;
+    f.y += f.r * .3 * pace; f.p += .01 * pace; f.x += Math.sin(f.p) * .3 * pace;
     if (f.y > cv.height) { f.y = -5; f.x = Math.random() * cv.width; }
     g.beginPath(); g.arc(f.x, f.y, f.r, 0, 7); g.fill();
   }
@@ -312,7 +331,7 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk", "share"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk", "share", "chill"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
@@ -396,7 +415,7 @@ function playScream() {
   scream.start();
 }
 function haunt() {
-  const on = cooked || Object.values(peers).some(p => p.cooked);
+  const on = !chill && (cooked || Object.values(peers).some(p => p.cooked));
   if (on !== spooky) {
     spooky = on;
     calm.gain.value = on ? 0 : 1; // hush calm sounds while haunted
@@ -557,6 +576,23 @@ $("share").onclick = async () => {
   Object.keys(peers).forEach(cast);
   $("share").textContent = "Stop sharing";
   $("share").classList.add("off");
+};
+// Chill mode: a quiet screen just for you, with no haunted effects
+let chill = false, autoWaves = false;
+$("chill").onclick = () => {
+  chill = !chill;
+  document.body.classList.toggle("chill", chill);
+  $("chill").classList.toggle("off", chill);
+  $("breathe").hidden = !chill;
+  pace = chill ? .35 : 1;
+  if (chill && !Object.keys(playing).length) {
+    $("Waves").click();
+    autoWaves = true;
+  } else if (!chill && autoWaves) {
+    if (playing.Waves) $("Waves").click();
+    autoWaves = false;
+  }
+  haunt();
 };
 $("leave").onclick = () => location.reload();
 </script>
