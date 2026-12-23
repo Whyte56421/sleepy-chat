@@ -68,11 +68,27 @@ body.chill::after{content:"";position:fixed;top:-120px;right:-80px;width:340px;h
 .chill figure.cooked video{animation:none}
 .chill aside,.chill nav{opacity:.45;transition:opacity .6s}
 .chill aside:hover,.chill aside:focus-within,.chill nav:hover,.chill nav:focus-within{opacity:1}
+#vibes{position:fixed;inset:0;z-index:9;background:#000c;display:grid;place-items:center;padding:16px;overflow:auto}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+body[data-theme]:not(.haunted){background:var(--bg) fixed}
+[data-theme] input,[data-theme] button,[data-theme] aside{background:var(--panel);border-color:var(--line)}
+[data-theme] button:hover,[data-theme] .off{background:var(--accent);color:#000}
+[data-theme] h1,[data-theme] #log b{color:var(--accent)}
+[data-theme] figure{border-color:var(--line)}
+[data-theme="Holiday"] .moon path[fill="#777"]{fill:#d32f2f}
 </style>
 </head>
 <body>
 <canvas id="snow"></canvas>
 <div id="fx" aria-hidden="true"><canvas id="static" width="320" height="180"></canvas></div>
+<div id="vibes" hidden>
+  <div class="card">
+    <h2>Vibes</h2>
+    <p>Theme</p><div class="row" id="themelist"></div>
+    <p>Sound effects</p><div class="row" id="soundlist"></div>
+    <button id="vdone" type="button">Done</button>
+  </div>
+</div>
 <div id="settings" hidden>
   <div class="card">
     <h2>Settings</h2>
@@ -124,6 +140,7 @@ body.chill::after{content:"";position:fixed;top:-120px;right:-80px;width:340px;h
     <button id="afk" hidden>AFK</button>
     <button id="share" hidden>Share screen</button>
     <button id="chill" hidden>Chill</button>
+    <button id="vibe" hidden>Vibes</button>
     <button id="panic">Panic (Esc)</button>
     </nav>
 </main>
@@ -146,10 +163,10 @@ const flakes = Array.from({length: 160}, () => ({
   x: Math.random() * innerWidth, y: Math.random() * innerHeight,
   r: Math.random() * 2.5 + .5, p: Math.random() * 6
 }));
-let pace = 1;
+let pace = 1, flake = "#fffa";
 (function fall() {
   g.clearRect(0, 0, cv.width, cv.height);
-  g.fillStyle = "#fffa";
+  g.fillStyle = flake;
   for (const f of flakes) {
     f.y += f.r * .3 * pace; f.p += .01 * pace; f.x += Math.sin(f.p) * .3 * pace;
     if (f.y > cv.height) { f.y = -5; f.x = Math.random() * cv.width; }
@@ -235,6 +252,7 @@ function say(who, text) {
   b.textContent = who + ": ";
   line.append(b, String(text).slice(0, 300));
   $("log").append(line);
+  if (who !== myName) sfx();
   $("log").scrollTop = $("log").scrollHeight;
 }
 
@@ -331,7 +349,7 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk", "share", "chill"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk", "share", "chill", "vibe"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
@@ -594,6 +612,64 @@ $("chill").onclick = () => {
   }
   haunt();
 };
+// Vibes dashboard: your own theme and sound effects
+// theme: background, panel, border, accent, snow
+const themes = {
+  Mono: null,
+  Midnight: ["linear-gradient(#020617,#0b1d4a)", "#0d1b3d", "#2b4170", "#9db8ff", "#cfe0ffcc"],
+  Aurora: ["linear-gradient(#021014,#0a3b30)", "#0a2a26", "#1f5c4f", "#7dffc9", "#d5fff0cc"],
+  Cozy: ["linear-gradient(#140a04,#3b1d0a)", "#2a170b", "#6e4424", "#ffbe7a", "#ffe6ccaa"],
+  Holiday: ["linear-gradient(#14040a,#3d0b12)", "#2b0d11", "#2f6b45", "#ff7b7b", "#fffc"]
+};
+// sound: wave shape, start pitch, end pitch, delay, length
+const packs = {
+  Off: [],
+  Bell: [["sine", 880, 880, 0, .9], ["sine", 1320, 1320, .1, .9]],
+  Bubble: [["sine", 300, 900, 0, .15], ["sine", 400, 1200, .12, .15]],
+  Retro: [["square", 523, 523, 0, .09], ["square", 784, 784, .09, .12]],
+  Owl: [["sine", 420, 370, 0, .3], ["sine", 400, 340, .4, .6]]
+};
+let themePick = load("theme", "Mono"), sfxPick = load("sfx", "Off");
+function sfx() {
+  if (!ac) return;
+  for (const [type, from, to, at, len] of packs[sfxPick] || []) {
+    const o = ac.createOscillator(), g = gain(0), t = ac.currentTime + at;
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + len);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(.08, t + .02);
+    g.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.connect(g).connect(ac.destination);
+    o.start(t); o.stop(t + len);
+  }
+}
+function applyTheme() {
+  const t = themes[themePick];
+  if (t) {
+    ["--bg", "--panel", "--line", "--accent"].forEach((k, i) => document.body.style.setProperty(k, t[i]));
+    document.body.dataset.theme = themePick;
+  } else delete document.body.dataset.theme;
+  flake = t ? t[4] : "#fffa";
+}
+function choices(box, options, current, pick) {
+  Object.keys(options).forEach(name => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.classList.toggle("off", name === current);
+    b.onclick = () => {
+      [...$(box).children].forEach(x => x.classList.toggle("off", x === b));
+      pick(name);
+    };
+    $(box).append(b);
+  });
+}
+choices("themelist", themes, themePick, n => { save("theme", themePick = n); applyTheme(); });
+choices("soundlist", packs, sfxPick, n => { save("sfx", sfxPick = n); ac?.resume(); sfx(); });
+$("vibe").onclick = () => $("vibes").hidden = false;
+$("vdone").onclick = () => $("vibes").hidden = true;
+applyTheme();
 $("leave").onclick = () => location.reload();
 </script>
 </body>
