@@ -74,13 +74,34 @@ main{padding-top:62px}
 .pane{width:min(480px,100%,56vh)}
 #breathe{min-height:64px}
 #cue{color:#888;text-align:center;min-height:20px}
-#sheep{position:relative;flex:none;width:260px;height:60px;overflow:hidden}
-#sheep span{position:absolute;bottom:0;left:50%;margin-left:-18px;font-size:32px;filter:grayscale(1);animation:hop 8s linear infinite}
-#sheep i{position:absolute;bottom:0;left:50%;width:3px;height:18px;background:#555;box-shadow:-9px 0 #555,9px 0 #555}
-@keyframes hop{0%{transform:translate(150px,0)}38%{transform:translate(42px,0)}50%{transform:translate(0,-26px)}62%{transform:translate(-42px,0)}100%{transform:translate(-150px,0)}}
 #dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 3s}
 #tabs,#chillpage .row{transition:opacity 2s}
 .quiet #tabs,.quiet #chillpage .row{opacity:0;pointer-events:none}
+*{scrollbar-width:thin;scrollbar-color:#444 transparent}
+body{background:radial-gradient(120% 90% at 50% 0,#161616,#000 70%) fixed;transition:background 1.5s}
+input,button,figure,aside{transition:background .5s,color .5s,border-color .5s,transform .5s,opacity .8s}
+input,button{background:#ffffff0d;border-color:#ffffff24}
+button:hover{background:#ffffff1f;color:#fff;border-color:#ffffff66;transform:translateY(-1px)}
+.off,.off:hover{background:#ddd;color:#000}
+#lobby button{background:#e8e8e8;color:#000;padding:12px 32px}
+#lobby,#log div,figure,.card,#chillpage{animation:rise 1s ease both}
+@keyframes rise{from{opacity:0;translate:0 10px}}
+h1{letter-spacing:.04em;text-shadow:0 0 24px #fff5}
+.moon{filter:drop-shadow(0 0 22px #fff3);animation:float 9s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-8px)}}
+figure{border-color:#ffffff1f;border-radius:22px;box-shadow:0 12px 30px #0008}
+aside{background:#ffffff08;border-color:#ffffff1a;border-radius:22px;backdrop-filter:blur(10px)}
+#log div{padding:3px 0}
+main>nav,#tabs{align-self:center;background:#ffffff0a;border:1px solid #ffffff17;border-radius:32px;padding:6px;backdrop-filter:blur(10px)}
+#tabs button{border-color:transparent;padding:7px 22px}
+#settings{backdrop-filter:blur(8px)}
+.card{background:#0d0d0d;border:1px solid #ffffff1f;border-radius:26px;padding:26px}
+#chillpage{background:radial-gradient(90% 70% at 50% 25%,#171717,#000 75%)}
+.pane{border-color:#1f1f1f;box-shadow:0 0 80px #ffffff14}
+.pane::before,.pane::after{background:#1f1f1f}
+#candle{position:relative;flex:none;width:14px;height:24px;margin-top:16px;border-radius:3px;background:linear-gradient(#ccc,#555)}
+#candle i{position:absolute;left:3px;bottom:100%;width:8px;height:13px;border-radius:50% 50% 45% 45%/65% 65% 35% 35%;background:#fff;box-shadow:0 0 22px 9px #fff2;animation:flicker 4s ease-in-out infinite}
+@keyframes flicker{30%{scale:.9 1.1}55%{scale:1.05 .92;opacity:.8}80%{scale:.95 1.05}}
 </style>
 </head>
 <body>
@@ -91,8 +112,7 @@ main{padding-top:62px}
   <div class="pane"><canvas id="rainview" width="480" height="340"></canvas></div>
   <div id="breathe"><i></i><div><span>breathe in</span><span>breathe out</span></div></div>
   <p id="cue"></p>
-  <div id="sheep"><span>🐑</span><i></i></div>
-  <p id="count">0 sheep</p>
+  <div id="candle"><i></i></div>
   <div id="dim"></div>
   <div class="row"><button id="Rain">Rain</button><button id="Fire">Fireplace</button><button id="Waves">Waves</button><button id="Chimes">Chimes</button></div>
   <div class="row"><button id="nap">Sleep timer: off</button><button id="panic2">Panic</button></div>
@@ -166,9 +186,9 @@ const flakes = Array.from({length: 160}, () => ({
 }));
 (function fall() {
   g.clearRect(0, 0, cv.width, cv.height);
-  g.fillStyle = "#fffa";
+  g.fillStyle = "#fff7";
   for (const f of flakes) {
-    f.y += f.r * .3; f.p += .01; f.x += Math.sin(f.p) * .3;
+    f.y += f.r * .18; f.p += .006; f.x += Math.sin(f.p) * .25;
     if (f.y > cv.height) { f.y = -5; f.x = Math.random() * cv.width; }
     g.beginPath(); g.arc(f.x, f.y, f.r, 0, 7); g.fill();
   }
@@ -486,7 +506,7 @@ const makers = {
       pop = Math.random() < .00015 ? 1 : pop * .99;
       return last * 1.5 + (Math.random() * 2 - 1) * pop * .6;
     });
-    src.connect(gain(.6)).connect(calm);
+    src.connect(gain(.45)).connect(calm);
     return () => src.stop();
   },
   Rain() {
@@ -495,7 +515,7 @@ const makers = {
       drop = Math.random() < .001 ? Math.random() : drop * .97;
       return (Math.random() * 2 - 1) * (.25 + drop);
     });
-    src.connect(filter("highpass", 400)).connect(filter("lowpass", 6000)).connect(gain(.25)).connect(calm);
+    src.connect(filter("highpass", 400)).connect(filter("lowpass", 3200)).connect(gain(.22)).connect(calm);
     return () => src.stop();
   },
   Waves() {
@@ -514,13 +534,13 @@ const makers = {
       const o = ac.createOscillator(), g = gain(0), t = ac.currentTime;
       o.frequency.value = notes[Math.floor(Math.random() * notes.length)];
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(.08, t + .05);
+      g.gain.linearRampToValueAtTime(.05, t + .25);
       g.gain.exponentialRampToValueAtTime(.001, t + 4);
       o.connect(g).connect(calm);
       o.start(t); o.stop(t + 4);
     };
     ring();
-    const timer = setInterval(ring, 2500);
+    const timer = setInterval(ring, 5500);
     return () => clearInterval(timer);
   }
 };
@@ -553,7 +573,7 @@ function lobbyMusic() {
   const waiting = !resting && Object.values(peers).some(p => p.afk);
   if (waiting && !band) {
     ac.resume();
-    band = gain(1); band.connect(calm);
+    band = gain(.55); band.connect(calm);
     playBar(); bandTimer = setInterval(playBar, 2400);
   } else if (!waiting && band) {
     clearInterval(bandTimer); band.disconnect(); band = null;
@@ -665,12 +685,12 @@ function showPage(chill) {
   haunt(); lobbyMusic();
 }
 // Automatic sleep helpers: no buttons needed
-let lastTouch = 0, ticker, pad, sheepCount = 0;
+let lastTouch = 0, ticker, pad;
 const stars = Array.from({length: 35}, () => ({x: Math.random() * 480, y: Math.random() * 180}));
 const cues = ["Let your shoulders drop", "Unclench your jaw", "Relax your hands", "Soften your eyes", "Let your legs feel heavy", "Nothing else to do tonight"];
 function startPad() {
   const chordList = [[131, 196, 330], [110, 165, 262], [87, 175, 262], [98, 196, 294]];
-  const out = gain(.04), lfo = ac.createOscillator();
+  const out = gain(.03), lfo = ac.createOscillator();
   out.connect(calm);
   lfo.frequency.value = .06;
   lfo.connect(gain(.02)).connect(out.gain);
@@ -699,14 +719,17 @@ function tick() {
     if (stream?.getVideoTracks()[0]?.enabled) $("cam").click();
     stopShare();
   }
-  $("cue").textContent = idle > 600 ? "Camera and mic are off. Sleep well."
-    : cues[Math.floor(Date.now() / 20000) % cues.length];
+  const words = idle > 600 ? "Camera and mic are off. Sleep well."
+    : cues[Math.floor(Date.now() / 30000) % cues.length];
+  if ($("cue").textContent !== words) {
+    $("cue").textContent = words;
+    $("cue").animate?.([{opacity: 0}, {opacity: 1}], 2500);
+  }
 }
 ["pointerdown", "pointermove", "keydown"].forEach(type => addEventListener(type, () => {
   lastTouch = Date.now();
   if (resting) tick();
 }));
-$("sheep").addEventListener("animationiteration", () => $("count").textContent = ++sheepCount + " sheep");
 $("tcall").onclick = () => showPage(false);
 $("tchill").onclick = () => showPage(true);
 $("panic2").onclick = panic;
