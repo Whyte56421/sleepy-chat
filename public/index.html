@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sleepy Chat</title>
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:#000;color:#eee;font-family:Comfortaa,system-ui,sans-serif;min-height:100vh}
+canvas#snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+main{position:relative;z-index:1;min-height:100vh;padding:16px;display:flex;flex-direction:column;gap:12px}
+#lobby{margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px;max-width:360px}
+.moon{width:90px;height:90px;border-radius:50%;box-shadow:-24px 12px 0 0 #eee;margin-left:40px}
+h1{font-size:2.6rem}
+p{color:#999;line-height:1.6}
+input,button{font:inherit;color:#eee;background:#141414;border:1px solid #444;border-radius:24px;padding:10px 18px}
+button{cursor:pointer}
+button:hover,.off{background:#eee;color:#000}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#room{flex:1;display:grid;grid-template-columns:1fr 300px;gap:12px;height:calc(100vh - 100px);min-height:0}
+#videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;align-content:center;overflow:auto}
+figure{position:relative;aspect-ratio:4/3;background:#111;border:1px solid #333;border-radius:16px;overflow:hidden}
+video{width:100%;height:100%;object-fit:cover;filter:grayscale(1)}
+figcaption{position:absolute;left:8px;bottom:8px;background:#000a;padding:4px 10px;border-radius:12px;font-size:.8rem}
+aside{display:flex;flex-direction:column;background:#0a0a0ad9;border:1px solid #333;border-radius:16px;padding:12px;gap:8px;min-height:0}
+#log{flex:1;overflow:auto;overflow-wrap:anywhere;font-size:.9rem;line-height:1.5}
+#log b{color:#999}
+#form{display:flex;gap:6px}
+#msg{flex:1;min-width:0}
+nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+@media(max-width:700px){#room{grid-template-columns:1fr;height:auto}aside{height:300px}}
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<main>
+  <form id="lobby">
+    <div class="moon"></div>
+    <h1>Sleepy Chat</h1>
+    <p>One quiet room for late nights. Press Esc anytime to leave fast.</p>
+    <input id="name" placeholder="Your nickname" maxlength="20" required>
+    <button>Join the room</button>
+    <p id="status" role="status"></p>
+  </form>
+
+  <section id="room" hidden>
+    <div id="videos"></div>
+    <aside>
+      <div id="log" aria-live="polite"></div>
+      <form id="form">
+        <input id="msg" placeholder="Muted? Type here" maxlength="300" autocomplete="off">
+        <button>Send</button>
+      </form>
+    </aside>
+  </section>
+
+  <nav>
+    <button id="mic" hidden>Mute mic</button>
+    <button id="cam" hidden>Turn camera off</button>
+    <button id="leave" hidden>Leave</button>
+    <button id="panic">Panic (Esc)</button>
+  </nav>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// ===== CHANGE THESE =====
+const PANIC_URL = "https://www.google.com";
+const PANIC_KEY = "Escape";
+
+const $ = id => document.getElementById(id);
+
+// Snow
+const cv = $("snow"), g = cv.getContext("2d");
+const size = () => { cv.width = innerWidth; cv.height = innerHeight; };
+size(); addEventListener("resize", size);
+const flakes = Array.from({length: 160}, () => ({
+  x: Math.random() * innerWidth, y: Math.random() * innerHeight,
+  r: Math.random() * 2.5 + .5, p: Math.random() * 6
+}));
+(function fall() {
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#fffa";
+  for (const f of flakes) {
+    f.y += f.r * .3; f.p += .01; f.x += Math.sin(f.p) * .3;
+    if (f.y > cv.height) { f.y = -5; f.x = Math.random() * cv.width; }
+    g.beginPath(); g.arc(f.x, f.y, f.r, 0, 7); g.fill();
+  }
+  requestAnimationFrame(fall);
+})();
+
+// Panic key
+let me, stream, myName;
+const peers = {};
+function shutDown() {
+  stream?.getTracks().forEach(t => t.stop());
+  me?.destroy();
+}
+function panic() { shutDown(); location.replace(PANIC_URL); }
+addEventListener("keydown", e => { if (e.key === PANIC_KEY) panic(); });
+$("panic").onclick = panic;
+addEventListener("pagehide", shutDown);
+
+// Camera and mic (blank stand-ins if one is missing)
+async function getMedia() {
+  let s;
+  for (const want of [{video: true, audio: true}, {audio: true}, {video: true}]) {
+    try { s = await navigator.mediaDevices.getUserMedia(want); break; } catch {}
+  }
+  s ||= new MediaStream();
+  if (!s.getVideoTracks().length) {
+    const c = document.createElement("canvas");
+    c.getContext("2d").fillRect(0, 0, c.width, c.height);
+    s.addTrack(c.captureStream(1).getVideoTracks()[0]);
+  }
+  if (!s.getAudioTracks().length)
+    s.addTrack(new AudioContext().createMediaStreamDestination().stream.getAudioTracks()[0]);
+  return s;
+}
+
+function say(who, text) {
+  const line = document.createElement("div"), b = document.createElement("b");
+  b.textContent = who + ": ";
+  line.append(b, String(text).slice(0, 300));
+  $("log").append(line);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function tile(id, media, label) {
+  let f = $("v-" + id);
+  if (!f) {
+    f = document.createElement("figure"); f.id = "v-" + id;
+    const v = document.createElement("video");
+    v.autoplay = v.playsInline = true; v.muted = id === "me";
+    f.append(v, document.createElement("figcaption"));
+    $("videos").append(f);
+  }
+  if (media) f.firstChild.srcObject = media;
+  if (label) f.lastChild.textContent = label;
+}
+
+// People
+const person = id => peers[id] ||= {name: "Sleeper"};
+function drop(id) {
+  const p = peers[id];
+  if (!p) return;
+  delete peers[id];
+  p.conn?.close(); p.call?.close();
+  $("v-" + id)?.remove();
+  say("Room", p.name + " left");
+}
+function wire(c) {
+  person(c.peer).conn = c;
+  c.on("open", () => c.send({hi: myName}));
+  c.on("data", d => {
+    const p = person(c.peer);
+    if (d.hi) {
+      p.name = String(d.hi).slice(0, 20);
+      tile(c.peer, null, p.name);
+      say("Room", p.name + " joined");
+    } else if (d.text) say(p.name, d.text);
+  });
+  c.on("close", () => drop(c.peer));
+}
+function hear(call) {
+  person(call.peer).call = call;
+  call.on("stream", s => tile(call.peer, s, person(call.peer).name));
+  call.on("close", () => drop(call.peer));
+  call.peerConnection?.addEventListener("connectionstatechange", () => {
+    if (call.peerConnection?.connectionState === "failed") drop(call.peer);
+  });
+}
+
+// Ask our server who is already here, then call them
+async function knock() {
+  const ids = await (await fetch("/members/" + me.id)).json();
+  ids.forEach(id => {
+    if (peers[id]) return;
+    wire(me.connect(id));
+    hear(me.call(id, stream));
+  });
+}
+
+$("lobby").onsubmit = async e => {
+  e.preventDefault();
+  myName = $("name").value.trim() || "Sleeper";
+  if (!window.Peer) return $("status").textContent = "Video library didn't load. Refresh and try again.";
+  $("status").textContent = "Joining…";
+  e.submitter.disabled = true;
+  stream = await getMedia();
+  const secure = location.protocol === "https:";
+  me = new Peer({host: location.hostname, port: location.port || (secure ? 443 : 80), path: "/peerjs", secure});
+  me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
+  me.on("open", () => {
+    $("lobby").hidden = true;
+    ["room", "mic", "cam", "leave"].forEach(i => $(i).hidden = false);
+    tile("me", stream, myName + " (you)");
+    knock();
+  });
+  me.on("connection", wire);
+  me.on("call", call => { call.answer(stream); hear(call); });
+  me.on("error", err => {
+    if (err.type === "peer-unavailable") return;
+    say("Room", "Connection problem. Try refreshing.");
+    if (!me.open) $("status").textContent = "Couldn't connect. Refresh and try again.";
+  });
+};
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const text = $("msg").value.trim();
+  if (!text) return;
+  Object.values(peers).forEach(p => p.conn?.open && p.conn.send({text}));
+  say(myName, text);
+  $("msg").value = "";
+};
+
+function toggle(btn, kind, on, off) {
+  $(btn).onclick = () => {
+    stream.getTracks().filter(t => t.kind === kind).forEach(t => {
+      t.enabled = !t.enabled;
+      $(btn).textContent = t.enabled ? on : off;
+      $(btn).classList.toggle("off", !t.enabled);
+    });
+  };
+}
+toggle("mic", "audio", "Mute mic", "Unmute mic");
+toggle("cam", "video", "Turn camera off", "Turn camera on");
+$("leave").onclick = () => location.reload();
+</script>
+</body>
+</html>
