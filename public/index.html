@@ -31,6 +31,7 @@ aside{display:flex;flex-direction:column;background:#0a0a0ad9;border:1px solid #
 #msg{flex:1;min-width:0}
 nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 @media(max-width:700px){#room{grid-template-columns:1fr;height:auto}aside{height:300px}}
+figure.cooked::after{content:"MIGHT BE COOKED";position:absolute;top:8px;right:8px;background:#eee;color:#000;padding:4px 10px;border-radius:12px;font-size:.8rem;font-weight:700}
 </style>
 </head>
 <body>
@@ -60,6 +61,7 @@ nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
     <button id="mic" hidden>Mute mic</button>
     <button id="cam" hidden>Turn camera off</button>
     <button id="leave" hidden>Leave</button>
+    <button id="cooked" title="I might be cooked" hidden>=</button>
     <button id="panic">Panic (Esc)</button>
   </nav>
 </main>
@@ -153,7 +155,7 @@ function drop(id) {
 }
 function wire(c) {
   person(c.peer).conn = c;
-  c.on("open", () => c.send({hi: myName}));
+  c.on("open", () => c.send({hi: myName, cooked}));
   c.on("data", d => {
     const p = person(c.peer);
     if (d.hi) {
@@ -161,12 +163,16 @@ function wire(c) {
       tile(c.peer, null, p.name);
       say("Room", p.name + " joined");
     } else if (d.text) say(p.name, d.text);
+    if ("cooked" in d) { p.cooked = !!d.cooked; mark(c.peer, p.cooked); }
   });
   c.on("close", () => drop(c.peer));
 }
 function hear(call) {
   person(call.peer).call = call;
-  call.on("stream", s => tile(call.peer, s, person(call.peer).name));
+  call.on("stream", s => {
+    tile(call.peer, s, person(call.peer).name);
+    mark(call.peer, person(call.peer).cooked);
+  });
   call.on("close", () => drop(call.peer));
   call.peerConnection?.addEventListener("connectionstatechange", () => {
     if (call.peerConnection?.connectionState === "failed") drop(call.peer);
@@ -195,7 +201,7 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
@@ -228,6 +234,19 @@ function toggle(btn, kind, on, off) {
 }
 toggle("mic", "audio", "Mute mic", "Unmute mic");
 toggle("cam", "video", "Turn camera off", "Turn camera on");
+// "=" shows or hides the cooked label for everyone
+let cooked = false;
+function mark(id, on) { $("v-" + id)?.classList.toggle("cooked", !!on); }
+function toggleCooked() {
+  cooked = !cooked;
+  mark("me", cooked);
+  $("cooked").classList.toggle("off", cooked);
+  Object.values(peers).forEach(p => p.conn?.open && p.conn.send({cooked}));
+}
+$("cooked").onclick = toggleCooked;
+addEventListener("keydown", e => {
+  if (e.key === "=" && !e.repeat && e.target.tagName !== "INPUT" && !$("room").hidden) toggleCooked();
+});
 $("leave").onclick = () => location.reload();
 </script>
 </body>
