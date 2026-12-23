@@ -46,6 +46,10 @@ figure.cooked video{filter:grayscale(1) contrast(1.7) brightness(.8);animation:j
 @keyframes jit{0%,100%{transform:none}90%{transform:translateX(-6px) skewX(4deg)}94%{transform:translateX(5px)}97%{transform:none}}
 @media(prefers-reduced-motion:reduce){figure.cooked video,#fx::after{animation:none}}
 figure.afk::before{content:"AFK \2022  be right back";position:absolute;z-index:1;top:8px;left:8px;background:#000c;border:1px solid #888;padding:4px 10px;border-radius:12px;font-size:.8rem}
+.moon{position:relative}
+.hat{position:absolute;width:54px;left:-14px;top:-21px;transform:rotate(-24deg);transform-origin:55% 74%}
+figure.screen{grid-column:1/-1;aspect-ratio:16/9}
+figure.screen video{object-fit:contain}
 </style>
 </head>
 <body>
@@ -53,7 +57,7 @@ figure.afk::before{content:"AFK \2022  be right back";position:absolute;z-index:
 <div id="fx" aria-hidden="true"><canvas id="static" width="320" height="180"></canvas></div>
 <main>
   <form id="lobby">
-    <div class="moon"></div>
+    <div class="moon"><svg class="hat" viewBox="0 0 60 48" aria-hidden="true"><path d="M48 38C46 18 34 6 22 8C13 10 9 18 8 29C16 19 22 22 18 38Z" fill="#666" stroke="#eee" stroke-width="1.5"/><rect x="12" y="33" width="42" height="12" rx="6" fill="#fff" stroke="#999"/><circle cx="8" cy="30" r="7" fill="#fff" stroke="#999"/></svg></div>
     <h1>Sleepy Chat</h1>
     <p>One quiet room for late nights. Press Esc anytime to leave fast.</p>
     <input id="name" placeholder="Your nickname" maxlength="20" required>
@@ -81,6 +85,7 @@ figure.afk::before{content:"AFK \2022  be right back";position:absolute;z-index:
     <button id="Waves" hidden>Waves</button>
     <button id="Chimes" hidden>Chimes</button>
     <button id="afk" hidden>AFK</button>
+    <button id="share" hidden>Share screen</button>
     <button id="panic">Panic (Esc)</button>
     </nav>
 </main>
@@ -170,13 +175,15 @@ function drop(id) {
   delete peers[id];
   p.conn?.close(); p.call?.close();
   $("v-" + id)?.remove();
+  $("v-s-" + id)?.remove();
+  p.show?.close(); casts[id]?.close(); delete casts[id];
   say("Room", p.name + " left");
   haunt();
   lobbyMusic();
 }
 function wire(c) {
   person(c.peer).conn = c;
-  c.on("open", () => c.send({hi: myName, cooked, afk}));
+  c.on("open", () => { c.send({hi: myName, cooked, afk}); if (shared) cast(c.peer); });
   c.on("data", d => {
     const p = person(c.peer);
     if (d.hi) {
@@ -184,6 +191,7 @@ function wire(c) {
       tile(c.peer, null, p.name);
       say("Room", p.name + " joined");
     } else if (d.text) say(p.name, d.text);
+    if (d.screen === false) unwatch(c.peer);
     if ("afk" in d) { p.afk = !!d.afk; markAfk(c.peer, p.afk); }
     if ("cooked" in d) { p.cooked = !!d.cooked; mark(c.peer, p.cooked); }
   });
@@ -224,12 +232,12 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk", "share"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
   me.on("connection", wire);
-  me.on("call", call => { call.answer(stream); hear(call); });
+  me.on("call", call => { if (call.metadata?.screen) return watch(call); call.answer(stream); hear(call); });
   me.on("error", err => {
     if (err.type === "peer-unavailable") return;
     say("Room", "Connection problem. Try refreshing.");
@@ -430,6 +438,45 @@ $("afk").onclick = () => {
   $("afk").textContent = afk ? "I'm back" : "AFK";
   $("afk").classList.toggle("off", afk);
   Object.values(peers).forEach(p => p.conn?.open && p.conn.send({afk}));
+};
+// Screen sharing: a second video call, separate from the camera
+let shared, casts = {};
+function cast(id) {
+  casts[id]?.close();
+  casts[id] = me.call(id, shared, {metadata: {screen: true}});
+}
+function screenTile(id, media, label) {
+  tile("s-" + id, media, label);
+  $("v-s-" + id).classList.add("screen");
+}
+function watch(call) {
+  person(call.peer).show = call;
+  call.answer();
+  call.on("stream", s => { screenTile(call.peer, s, person(call.peer).name + "'s screen"); haunt(); });
+  call.on("close", () => { if (peers[call.peer]?.show === call) $("v-s-" + call.peer)?.remove(); });
+}
+function unwatch(id) { peers[id]?.show?.close(); $("v-s-" + id)?.remove(); }
+function stopShare() {
+  if (!shared) return;
+  shared.getTracks().forEach(t => t.stop());
+  shared = null;
+  Object.values(casts).forEach(c => c.close());
+  casts = {};
+  $("v-s-me")?.remove();
+  Object.values(peers).forEach(p => p.conn?.open && p.conn.send({screen: false}));
+  $("share").textContent = "Share screen";
+  $("share").classList.remove("off");
+}
+$("share").onclick = async () => {
+  if (shared) return stopShare();
+  if (!navigator.mediaDevices.getDisplayMedia) return say("Room", "Screen sharing only works on a computer");
+  try { shared = await navigator.mediaDevices.getDisplayMedia({video: true, audio: true}); }
+  catch { return; }
+  shared.getVideoTracks()[0].onended = stopShare;
+  screenTile("me", new MediaStream(shared.getVideoTracks()), "Your screen");
+  Object.keys(peers).forEach(cast);
+  $("share").textContent = "Stop sharing";
+  $("share").classList.add("off");
 };
 $("leave").onclick = () => location.reload();
 </script>
