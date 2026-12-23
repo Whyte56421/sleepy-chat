@@ -53,42 +53,35 @@ figure.screen video{object-fit:contain}
 #settings{position:fixed;inset:0;z-index:10;background:#000e;display:grid;place-items:center;padding:16px}
 .card{width:min(360px,100%);display:flex;flex-direction:column;gap:18px;text-align:center}
 .card label{display:flex;flex-direction:column;gap:8px;color:#999}
-#breathe{display:flex;justify-content:center;align-items:center;gap:14px;height:44px;color:#999}
-#breathe i{width:36px;height:36px;border-radius:50%;background:radial-gradient(#fff,#fff0 70%);animation:breathe 10s ease-in-out infinite}
+main{padding-top:62px}
+#tabs{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:8px}
+#chillpage{position:fixed;inset:0;z-index:7;overflow:auto;background:#050505;padding:70px 16px 24px;display:flex;flex-direction:column;align-items:center;gap:20px}
+.pane{position:relative;flex:none;width:min(480px,100%);border:12px solid #2b2b2b;border-bottom-width:22px;border-radius:150px 150px 10px 10px;overflow:hidden;background:linear-gradient(#0b0b0b,#2c2c2c)}
+.pane canvas{display:block;width:100%}
+.pane::before,.pane::after{content:"";position:absolute;background:#2b2b2b}
+.pane::before{left:calc(50% - 4px);top:0;bottom:0;width:8px}
+.pane::after{top:52%;left:0;right:0;height:8px}
+.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+#breathe{display:flex;align-items:center;gap:20px;min-height:80px;color:#bbb}
+#breathe i{width:64px;height:64px;border-radius:50%;background:radial-gradient(#fff,#fff0 70%);animation:breathe 10s ease-in-out infinite}
 #breathe div{display:grid}
 #breathe span{grid-area:1/1;animation:fadein 10s infinite}
 #breathe span+span{animation-name:fadeout}
 @keyframes breathe{0%,100%{transform:scale(.5);opacity:.4}40%,50%{transform:scale(1.2);opacity:1}}
 @keyframes fadein{0%,38%{opacity:1}48%,92%{opacity:0}100%{opacity:1}}
 @keyframes fadeout{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
-body.chill{background:linear-gradient(#000,#1a1a1a) fixed}
-body.chill::after{content:"";position:fixed;top:-120px;right:-80px;width:340px;height:340px;border-radius:50%;background:radial-gradient(#fff3,#fff0 70%);pointer-events:none;animation:breathe 10s ease-in-out infinite}
-.chill figure{border-color:#222}
-.chill video{filter:brightness(.6)}
-.chill figure.cooked video{animation:none}
-.chill aside,.chill nav{opacity:.45;transition:opacity .6s}
-.chill aside:hover,.chill aside:focus-within,.chill nav:hover,.chill nav:focus-within{opacity:1}
-#vibes{position:fixed;inset:0;z-index:9;background:#000c;display:grid;place-items:center;padding:16px;overflow:auto}
-.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-body[data-theme]:not(.haunted){background:var(--bg) fixed}
-[data-theme] input,[data-theme] button,[data-theme] aside{background:var(--panel);border-color:var(--line)}
-[data-theme] button:hover,[data-theme] .off{background:var(--accent);color:#000}
-[data-theme] h1,[data-theme] #log b{color:var(--accent)}
-[data-theme] figure{border-color:var(--line)}
-[data-theme="Holiday"] .moon path[fill="#777"]{fill:#d32f2f}
 </style>
 </head>
 <body>
 <canvas id="snow"></canvas>
 <div id="fx" aria-hidden="true"><canvas id="static" width="320" height="180"></canvas></div>
-<div id="vibes" hidden>
-  <div class="card">
-    <h2>Vibes</h2>
-    <p>Theme</p><div class="row" id="themelist"></div>
-    <p>Sound effects</p><div class="row" id="soundlist"></div>
-    <button id="vdone" type="button">Done</button>
-  </div>
-</div>
+<div id="tabs"><button id="tcall" class="off">Call</button><button id="tchill">Chill</button></div>
+<section id="chillpage" hidden>
+  <div class="pane"><canvas id="rainview" width="480" height="340"></canvas></div>
+  <div id="breathe"><i></i><div><span>breathe in</span><span>breathe out</span></div></div>
+  <div class="row"><button id="Rain">Rain</button><button id="Fire">Fireplace</button><button id="Waves">Waves</button><button id="Chimes">Chimes</button></div>
+  <div class="row"><button id="nap">Sleep timer: off</button><button id="panic2">Panic</button></div>
+</section>
 <div id="settings" hidden>
   <div class="card">
     <h2>Settings</h2>
@@ -116,8 +109,6 @@ body[data-theme]:not(.haunted){background:var(--bg) fixed}
     <p id="status" role="status"></p>
   </form>
 
-  <div id="breathe" hidden><i></i><div><span>breathe in</span><span>breathe out</span></div></div>
-
   <section id="room" hidden>
     <div id="videos"></div>
     <aside>
@@ -134,13 +125,8 @@ body[data-theme]:not(.haunted){background:var(--bg) fixed}
     <button id="cam" hidden>Turn camera off</button>
     <button id="leave" hidden>Leave</button>
     <button id="cooked" title="I might be cooked" hidden>=</button>
-    <button id="Rain" hidden>Rain</button>
-    <button id="Waves" hidden>Waves</button>
-    <button id="Chimes" hidden>Chimes</button>
     <button id="afk" hidden>AFK</button>
     <button id="share" hidden>Share screen</button>
-    <button id="chill" hidden>Chill</button>
-    <button id="vibe" hidden>Vibes</button>
     <button id="panic">Panic (Esc)</button>
     </nav>
 </main>
@@ -163,12 +149,11 @@ const flakes = Array.from({length: 160}, () => ({
   x: Math.random() * innerWidth, y: Math.random() * innerHeight,
   r: Math.random() * 2.5 + .5, p: Math.random() * 6
 }));
-let pace = 1, flake = "#fffa";
 (function fall() {
   g.clearRect(0, 0, cv.width, cv.height);
-  g.fillStyle = flake;
+  g.fillStyle = "#fffa";
   for (const f of flakes) {
-    f.y += f.r * .3 * pace; f.p += .01 * pace; f.x += Math.sin(f.p) * .3 * pace;
+    f.y += f.r * .3; f.p += .01; f.x += Math.sin(f.p) * .3;
     if (f.y > cv.height) { f.y = -5; f.x = Math.random() * cv.width; }
     g.beginPath(); g.arc(f.x, f.y, f.r, 0, 7); g.fill();
   }
@@ -252,7 +237,6 @@ function say(who, text) {
   b.textContent = who + ": ";
   line.append(b, String(text).slice(0, 300));
   $("log").append(line);
-  if (who !== myName) sfx();
   $("log").scrollTop = $("log").scrollHeight;
 }
 
@@ -349,7 +333,7 @@ $("lobby").onsubmit = async e => {
   me.on("disconnected", () => setTimeout(() => me.destroyed || me.reconnect(), 2000));
   me.on("open", () => {
     $("lobby").hidden = true;
-    ["room", "mic", "cam", "leave", "cooked", "Rain", "Waves", "Chimes", "afk", "share", "chill", "vibe"].forEach(i => $(i).hidden = false);
+    ["room", "mic", "cam", "leave", "cooked", "afk", "share"].forEach(i => $(i).hidden = false);
     tile("me", stream, myName + " (you)");
     knock();
   });
@@ -395,6 +379,7 @@ function noise() {
   sx.putImageData(img, 0, 0);
 }
 function initAudio() {
+  if (ac) return;
   ac = new AudioContext();
   bus = ac.createGain();
   calm = ac.createGain(); calm.connect(ac.destination);
@@ -433,7 +418,7 @@ function playScream() {
   scream.start();
 }
 function haunt() {
-  const on = !chill && (cooked || Object.values(peers).some(p => p.cooked));
+  const on = !resting && (cooked || Object.values(peers).some(p => p.cooked));
   if (on !== spooky) {
     spooky = on;
     calm.gain.value = on ? 0 : 1; // hush calm sounds while haunted
@@ -479,6 +464,16 @@ function loop(sample) {
 function gain(v) { const g = ac.createGain(); g.gain.value = v; return g; }
 function filter(type, hz) { const x = ac.createBiquadFilter(); x.type = type; x.frequency.value = hz; return x; }
 const makers = {
+  Fire() {
+    let last = 0, pop = 0;
+    const src = loop(() => {
+      last = (last + .02 * (Math.random() * 2 - 1)) / 1.02;
+      pop = Math.random() < .00015 ? 1 : pop * .99;
+      return last * 1.5 + (Math.random() * 2 - 1) * pop * .6;
+    });
+    src.connect(gain(.6)).connect(calm);
+    return () => src.stop();
+  },
   Rain() {
     let drop = 0;
     const src = loop(() => {
@@ -515,6 +510,7 @@ const makers = {
   }
 };
 Object.keys(makers).forEach(name => $(name).onclick = () => {
+  initAudio();
   ac.resume();
   if (playing[name]) { playing[name](); delete playing[name]; }
   else playing[name] = makers[name]();
@@ -539,7 +535,7 @@ function playBar() {
   [0, 1, 2, 3].forEach(i => note(c[Math.floor(Math.random() * 4)] * 2, t + i * .6 + .3, .4, .04));
 }
 function lobbyMusic() {
-  const waiting = Object.values(peers).some(p => p.afk);
+  const waiting = !resting && Object.values(peers).some(p => p.afk);
   if (waiting && !band) {
     ac.resume();
     band = gain(1); band.connect(calm);
@@ -595,81 +591,56 @@ $("share").onclick = async () => {
   $("share").textContent = "Stop sharing";
   $("share").classList.add("off");
 };
-// Chill mode: a quiet screen just for you, with no haunted effects
-let chill = false, autoWaves = false;
-$("chill").onclick = () => {
-  chill = !chill;
-  document.body.classList.toggle("chill", chill);
-  $("chill").classList.toggle("off", chill);
-  $("breathe").hidden = !chill;
-  pace = chill ? .35 : 1;
-  if (chill && !Object.keys(playing).length) {
-    $("Waves").click();
-    autoWaves = true;
-  } else if (!chill && autoWaves) {
-    if (playing.Waves) $("Waves").click();
-    autoWaves = false;
+// Chill page: rainy window, sleep sounds, breathing and a sleep timer
+let resting = false, frame, nap = 0, napTimer;
+const rc = $("rainview").getContext("2d");
+const raindrop = speed => ({x: Math.random() * 540, y: Math.random() * 340, v: speed + Math.random() * speed});
+const falling = Array.from({length: 130}, () => raindrop(4));
+const onGlass = Array.from({length: 24}, () => raindrop(.15));
+function pour() {
+  rc.clearRect(0, 0, 480, 340);
+  rc.strokeStyle = "#fff5"; rc.fillStyle = "#fff7";
+  rc.beginPath();
+  for (const d of falling) {
+    d.y += d.v; d.x -= d.v * .15;
+    if (d.y > 340) { d.y = -15; d.x = Math.random() * 540; }
+    rc.moveTo(d.x, d.y); rc.lineTo(d.x - 2, d.y + 13);
   }
-  haunt();
-};
-// Vibes dashboard: your own theme and sound effects
-// theme: background, panel, border, accent, snow
-const themes = {
-  Mono: null,
-  Midnight: ["linear-gradient(#020617,#0b1d4a)", "#0d1b3d", "#2b4170", "#9db8ff", "#cfe0ffcc"],
-  Aurora: ["linear-gradient(#021014,#0a3b30)", "#0a2a26", "#1f5c4f", "#7dffc9", "#d5fff0cc"],
-  Cozy: ["linear-gradient(#140a04,#3b1d0a)", "#2a170b", "#6e4424", "#ffbe7a", "#ffe6ccaa"],
-  Holiday: ["linear-gradient(#14040a,#3d0b12)", "#2b0d11", "#2f6b45", "#ff7b7b", "#fffc"]
-};
-// sound: wave shape, start pitch, end pitch, delay, length
-const packs = {
-  Off: [],
-  Bell: [["sine", 880, 880, 0, .9], ["sine", 1320, 1320, .1, .9]],
-  Bubble: [["sine", 300, 900, 0, .15], ["sine", 400, 1200, .12, .15]],
-  Retro: [["square", 523, 523, 0, .09], ["square", 784, 784, .09, .12]],
-  Owl: [["sine", 420, 370, 0, .3], ["sine", 400, 340, .4, .6]]
-};
-let themePick = load("theme", "Mono"), sfxPick = load("sfx", "Off");
-function sfx() {
-  if (!ac) return;
-  for (const [type, from, to, at, len] of packs[sfxPick] || []) {
-    const o = ac.createOscillator(), g = gain(0), t = ac.currentTime + at;
-    o.type = type;
-    o.frequency.setValueAtTime(from, t);
-    o.frequency.exponentialRampToValueAtTime(to, t + len);
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(.08, t + .02);
-    g.gain.exponentialRampToValueAtTime(.001, t + len);
-    o.connect(g).connect(ac.destination);
-    o.start(t); o.stop(t + len);
+  rc.stroke();
+  for (const d of onGlass) {
+    d.y += d.v;
+    if (d.y > 340) { d.y = 0; d.x = Math.random() * 480; }
+    rc.beginPath(); rc.ellipse(d.x, d.y, 2, 3.5, 0, 0, 7); rc.fill();
   }
+  frame = requestAnimationFrame(pour);
 }
-function applyTheme() {
-  const t = themes[themePick];
-  if (t) {
-    ["--bg", "--panel", "--line", "--accent"].forEach((k, i) => document.body.style.setProperty(k, t[i]));
-    document.body.dataset.theme = themePick;
-  } else delete document.body.dataset.theme;
-  flake = t ? t[4] : "#fffa";
+function showPage(chill) {
+  resting = chill;
+  $("chillpage").hidden = !chill;
+  $("tchill").classList.toggle("off", chill);
+  $("tcall").classList.toggle("off", !chill);
+  initAudio(); ac.resume();
+  cancelAnimationFrame(frame);
+  if (chill) {
+    pour();
+    if (!playing.Rain) $("Rain").click();
+  }
+  haunt(); lobbyMusic();
 }
-function choices(box, options, current, pick) {
-  Object.keys(options).forEach(name => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = name;
-    b.classList.toggle("off", name === current);
-    b.onclick = () => {
-      [...$(box).children].forEach(x => x.classList.toggle("off", x === b));
-      pick(name);
-    };
-    $(box).append(b);
-  });
-}
-choices("themelist", themes, themePick, n => { save("theme", themePick = n); applyTheme(); });
-choices("soundlist", packs, sfxPick, n => { save("sfx", sfxPick = n); ac?.resume(); sfx(); });
-$("vibe").onclick = () => $("vibes").hidden = false;
-$("vdone").onclick = () => $("vibes").hidden = true;
-applyTheme();
+$("tcall").onclick = () => showPage(false);
+$("tchill").onclick = () => showPage(true);
+$("panic2").onclick = panic;
+$("nap").onclick = () => {
+  const times = [0, 15, 30, 60];
+  nap = times[(times.indexOf(nap) + 1) % times.length];
+  $("nap").textContent = "Sleep timer: " + (nap ? nap + " min" : "off");
+  clearTimeout(napTimer);
+  if (nap) napTimer = setTimeout(() => {
+    Object.keys(playing).forEach(n => $(n).click());
+    nap = 0;
+    $("nap").textContent = "Sleep timer: off";
+  }, nap * 60000);
+};
 $("leave").onclick = () => location.reload();
 </script>
 </body>
