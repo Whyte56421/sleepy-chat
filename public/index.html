@@ -50,11 +50,23 @@ figure.afk::before{content:"AFK \2022  be right back";position:absolute;z-index:
 figure.screen{grid-column:1/-1;aspect-ratio:16/9}
 figure.screen video{object-fit:contain}
 .pop{position:absolute;right:8px;bottom:8px;z-index:2;padding:4px 10px;font-size:.8rem}
+#settings{position:fixed;inset:0;z-index:10;background:#000e;display:grid;place-items:center;padding:16px}
+.card{width:min(360px,100%);display:flex;flex-direction:column;gap:18px;text-align:center}
+.card label{display:flex;flex-direction:column;gap:8px;color:#999}
 </style>
 </head>
 <body>
 <canvas id="snow"></canvas>
 <div id="fx" aria-hidden="true"><canvas id="static" width="320" height="180"></canvas></div>
+<div id="settings" hidden>
+  <div class="card">
+    <h2>Settings</h2>
+    <label>Panic key (click, then press a key)<button id="setkey" type="button"></button></label>
+    <label>Panic link<input id="seturl" type="url"></label>
+    <p id="seterr" role="alert"></p>
+    <button id="done" type="button">Done</button>
+  </div>
+</div>
 <main>
   <form id="lobby">
     <svg class="moon" viewBox="0 -10 200 200" aria-hidden="true">
@@ -67,7 +79,7 @@ figure.screen video{object-fit:contain}
       <circle cx="29" cy="99" r="15" fill="#fff" stroke="#999" stroke-width="2"/>
     </svg>
     <h1>Sleepy Chat</h1>
-    <p>One quiet room for late nights. Press Esc anytime to leave fast.</p>
+    <p>One quiet room for late nights. Press <span id="keyname">Esc</span> anytime to leave fast.</p>
     <input id="name" placeholder="Your nickname" maxlength="20" required>
     <button>Join the room</button>
     <p id="status" role="status"></p>
@@ -100,9 +112,11 @@ figure.screen video{object-fit:contain}
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-// ===== CHANGE THESE =====
-const PANIC_URL = "https://www.google.com";
-const PANIC_KEY = "Escape";
+// Panic settings, saved in each person's browser
+const load = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+let panicUrl = load("panicUrl", "https://www.google.com");
+let panicKey = load("panicKey", "Escape");
 
 const $ = id => document.getElementById(id);
 
@@ -132,8 +146,51 @@ function shutDown() {
   stream?.getTracks().forEach(t => t.stop());
   me?.destroy();
 }
-function panic() { shutDown(); location.replace(PANIC_URL); }
-addEventListener("keydown", e => { if (e.key === PANIC_KEY) panic(); });
+function panic() { shutDown(); location.replace(panicUrl); }
+addEventListener("keydown", e => {
+  if (e.key.toLowerCase() !== panicKey.toLowerCase()) return;
+  if (e.key.length === 1 && e.target.tagName === "INPUT") return; // don't fire while typing
+  panic();
+});
+
+// Settings page: opens only with the Tab key
+let picking = false;
+const keyName = k => k === " " ? "Space" : k === "Escape" ? "Esc" : k.length === 1 ? k.toUpperCase() : k;
+function showKeys() {
+  $("keyname").textContent = $("setkey").textContent = keyName(panicKey);
+  $("panic").textContent = "Panic (" + keyName(panicKey) + ")";
+}
+function saveUrl() {
+  let v = $("seturl").value.trim();
+  if (!v) return true;
+  if (!/^https?:\/\//i.test(v)) v = "https://" + v;
+  try { new URL(v); } catch { return false; }
+  save("panicUrl", panicUrl = v);
+  return true;
+}
+function toggleSettings() {
+  $("seterr").textContent = "";
+  if ($("settings").hidden) {
+    $("seturl").value = panicUrl;
+    $("settings").hidden = false;
+  } else if (saveUrl()) {
+    $("settings").hidden = true;
+    picking = false;
+    showKeys();
+  } else $("seterr").textContent = "That link doesn't look right";
+}
+addEventListener("keydown", e => {
+  if (e.key !== "Tab" && !picking) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === "Tab") { if (!e.repeat) toggleSettings(); return; }
+  save("panicKey", panicKey = e.key);
+  picking = false;
+  showKeys();
+}, true);
+$("setkey").onclick = () => { picking = true; $("setkey").textContent = "Press a key…"; $("setkey").blur(); };
+$("done").onclick = toggleSettings;
+showKeys();
 $("panic").onclick = panic;
 addEventListener("pagehide", shutDown);
 
