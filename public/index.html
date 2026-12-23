@@ -70,6 +70,17 @@ main{padding-top:62px}
 @keyframes breathe{0%,100%{transform:scale(.5);opacity:.4}40%,50%{transform:scale(1.2);opacity:1}}
 @keyframes fadein{0%,38%{opacity:1}48%,92%{opacity:0}100%{opacity:1}}
 @keyframes fadeout{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
+#chillpage{gap:10px}
+.pane{width:min(480px,100%,56vh)}
+#breathe{min-height:64px}
+#cue{color:#888;text-align:center;min-height:20px}
+#sheep{position:relative;flex:none;width:260px;height:60px;overflow:hidden}
+#sheep span{position:absolute;bottom:0;left:50%;margin-left:-18px;font-size:32px;filter:grayscale(1);animation:hop 8s linear infinite}
+#sheep i{position:absolute;bottom:0;left:50%;width:3px;height:18px;background:#555;box-shadow:-9px 0 #555,9px 0 #555}
+@keyframes hop{0%{transform:translate(150px,0)}38%{transform:translate(42px,0)}50%{transform:translate(0,-26px)}62%{transform:translate(-42px,0)}100%{transform:translate(-150px,0)}}
+#dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 3s}
+#tabs,#chillpage .row{transition:opacity 2s}
+.quiet #tabs,.quiet #chillpage .row{opacity:0;pointer-events:none}
 </style>
 </head>
 <body>
@@ -79,6 +90,10 @@ main{padding-top:62px}
 <section id="chillpage" hidden>
   <div class="pane"><canvas id="rainview" width="480" height="340"></canvas></div>
   <div id="breathe"><i></i><div><span>breathe in</span><span>breathe out</span></div></div>
+  <p id="cue"></p>
+  <div id="sheep"><span>🐑</span><i></i></div>
+  <p id="count">0 sheep</p>
+  <div id="dim"></div>
   <div class="row"><button id="Rain">Rain</button><button id="Fire">Fireplace</button><button id="Waves">Waves</button><button id="Chimes">Chimes</button></div>
   <div class="row"><button id="nap">Sleep timer: off</button><button id="panic2">Panic</button></div>
 </section>
@@ -599,6 +614,16 @@ const falling = Array.from({length: 130}, () => raindrop(4));
 const onGlass = Array.from({length: 24}, () => raindrop(.15));
 function pour() {
   rc.clearRect(0, 0, 480, 340);
+  rc.fillStyle = "#ccc";
+  rc.beginPath(); rc.arc(350, 95, 30, 0, 7); rc.fill();
+  rc.globalCompositeOperation = "destination-out";
+  rc.beginPath(); rc.arc(364, 85, 28, 0, 7); rc.fill();
+  rc.globalCompositeOperation = "source-over";
+  stars.forEach((p, i) => {
+    rc.globalAlpha = .4 + .3 * Math.sin(Date.now() / 900 + i);
+    rc.fillRect(p.x, p.y, 2, 2);
+  });
+  rc.globalAlpha = 1;
   rc.strokeStyle = "#fff5"; rc.fillStyle = "#fff7";
   rc.beginPath();
   for (const d of falling) {
@@ -621,12 +646,67 @@ function showPage(chill) {
   $("tcall").classList.toggle("off", !chill);
   initAudio(); ac.resume();
   cancelAnimationFrame(frame);
+  clearInterval(ticker);
+  calm.gain.cancelScheduledValues(0);
+  calm.gain.value = chill ? 0 : 1; // on the Chill page, sound fades in
   if (chill) {
     pour();
     if (!playing.Rain) $("Rain").click();
+    pad ||= startPad();
+    lastTouch = Date.now();
+    ticker = setInterval(tick, 1000);
+    tick();
+  } else {
+    Object.keys(playing).forEach(n => $(n).click());
+    pad?.(); pad = null;
+    document.body.classList.remove("quiet");
   }
+  document.querySelectorAll("#videos video").forEach(v => v.volume = chill ? .35 : 1);
   haunt(); lobbyMusic();
 }
+// Automatic sleep helpers: no buttons needed
+let lastTouch = 0, ticker, pad, sheepCount = 0;
+const stars = Array.from({length: 35}, () => ({x: Math.random() * 480, y: Math.random() * 180}));
+const cues = ["Let your shoulders drop", "Unclench your jaw", "Relax your hands", "Soften your eyes", "Let your legs feel heavy", "Nothing else to do tonight"];
+function startPad() {
+  const chordList = [[131, 196, 330], [110, 165, 262], [87, 175, 262], [98, 196, 294]];
+  const out = gain(.04), lfo = ac.createOscillator();
+  out.connect(calm);
+  lfo.frequency.value = .06;
+  lfo.connect(gain(.02)).connect(out.gain);
+  lfo.start();
+  const oscs = chordList[0].map(hz => {
+    const o = ac.createOscillator();
+    o.frequency.value = hz; o.connect(out); o.start();
+    return o;
+  });
+  let i = 0;
+  const timer = setInterval(() => {
+    const c = chordList[++i % 4];
+    oscs.forEach((o, k) => o.frequency.setTargetAtTime(c[k], ac.currentTime, 2));
+  }, 16000);
+  return () => { clearInterval(timer); oscs.forEach(o => o.stop()); lfo.stop(); };
+}
+function tick() {
+  const idle = (Date.now() - lastTouch) / 1000;
+  document.body.classList.toggle("quiet", idle > 20); // controls fade away
+  $("dim").style.opacity = Math.min(.8, Math.max(0, idle - 60) / 600); // slow dimming
+  const level = Math.max(0, Math.min(1, (2700 - idle) / 1500)); // fades out from 20 to 45 min
+  calm.gain.setTargetAtTime(level, ac.currentTime, 3);
+  document.querySelectorAll("#videos video").forEach(v => v.volume = .35 * level);
+  if (idle > 600) { // probably asleep: stop sending yourself
+    if (stream?.getAudioTracks()[0]?.enabled) $("mic").click();
+    if (stream?.getVideoTracks()[0]?.enabled) $("cam").click();
+    stopShare();
+  }
+  $("cue").textContent = idle > 600 ? "Camera and mic are off. Sleep well."
+    : cues[Math.floor(Date.now() / 20000) % cues.length];
+}
+["pointerdown", "pointermove", "keydown"].forEach(type => addEventListener(type, () => {
+  lastTouch = Date.now();
+  if (resting) tick();
+}));
+$("sheep").addEventListener("animationiteration", () => $("count").textContent = ++sheepCount + " sheep");
 $("tcall").onclick = () => showPage(false);
 $("tchill").onclick = () => showPage(true);
 $("panic2").onclick = panic;
@@ -637,6 +717,7 @@ $("nap").onclick = () => {
   clearTimeout(napTimer);
   if (nap) napTimer = setTimeout(() => {
     Object.keys(playing).forEach(n => $(n).click());
+    pad?.(); pad = null;
     nap = 0;
     $("nap").textContent = "Sleep timer: off";
   }, nap * 60000);
